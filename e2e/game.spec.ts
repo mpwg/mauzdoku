@@ -106,6 +106,8 @@ test("the board stays put while the tutorial changes and the footer fits", async
   for (const [width, height] of [
     [1440, 900],
     [1280, 800],
+    [1280, 720],
+    [430, 680],
     [1024, 768],
     [320, 568],
     [375, 667],

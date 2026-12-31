@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 import type { Move, State } from "./core";
-type Point = { index: number; time: number; source: string };
+const tapInterval = 315;
+type Point = { index: number; time: number; source: string; timer: number; marked: boolean };
 type Stroke = {
   id: number;
   start: number;
@@ -33,9 +34,19 @@ export function attachInput(
     for (const button of board.querySelectorAll(".drawing,.erasing,.pressed"))
       button.classList.remove("drawing", "erasing", "pressed");
   }
+  // Commit a single tap only when it can no longer be the first half of a
+  // double tap. Finishing on another control flushes it before that control acts.
+  function finishTap(mark = true) {
+    if (!lastTap) return;
+    const { index, timer, marked } = lastTap;
+    clearTimeout(timer);
+    lastTap = undefined;
+    cell(index)?.classList.remove("pending");
+    if (mark) move({ action: "mark", indices: [index], marked });
+  }
   function cancel() {
     clear();
-    lastTap = undefined;
+    finishTap();
   }
   function reset() {
     cancel();
@@ -74,7 +85,7 @@ export function attachInput(
       return;
     }
     if (stroke.last === end) return;
-    lastTap = undefined;
+    finishTap();
     stroke.swipe = true;
     const n = state().puzzle.size;
     const x = stroke.last % n,
@@ -100,6 +111,15 @@ export function attachInput(
       if (e.button !== 0 || state().won) return;
       const start = indexAt(e);
       if (start < 0) return;
+      if (
+        lastTap?.index === start &&
+        lastTap.source === e.pointerType &&
+        e.timeStamp - lastTap.time <= tapInterval
+      ) {
+        clearTimeout(lastTap.timer);
+      } else {
+        finishTap();
+      }
       e.preventDefault();
       board.setPointerCapture(e.pointerId);
       stroke = { start, id: e.pointerId, last: start, visited: new Set(), swipe: false };
@@ -117,21 +137,19 @@ export function attachInput(
     const { start, visited, marked, swipe } = stroke;
     clear();
     if (marked === undefined) {
-      lastTap = undefined;
+      finishTap();
       return;
     }
     if (swipe) {
       move({ action: "mark", indices: Array.from(visited), marked });
-    } else if (
-      lastTap?.index === start &&
-      lastTap.source === e.pointerType &&
-      e.timeStamp - lastTap.time <= 365
-    ) {
-      lastTap = undefined;
-      move({ action: "place", index: start });
+    } else if (lastTap) {
+      const held = e.timeStamp - lastTap.time > tapInterval * 2;
+      finishTap(held);
+      if (!held) move({ action: "place", index: start });
     } else {
-      move({ action: "mark", indices: [start], marked });
-      lastTap = { index: start, time: e.timeStamp, source: e.pointerType };
+      cell(start).classList.add("pending");
+      const timer = window.setTimeout(finishTap, tapInterval);
+      lastTap = { index: start, time: e.timeStamp, source: e.pointerType, timer, marked };
     }
   });
   document.addEventListener("pointercancel", (e) => {
@@ -178,7 +196,7 @@ export function attachInput(
     if (!event.detail && Number.isInteger(i) && !state().won) move({ action: "place", index: i });
   });
   return {
-    active: () => !!stroke,
+    active: () => !!stroke || !!lastTap,
     cancel,
     home: () => {
       reset();

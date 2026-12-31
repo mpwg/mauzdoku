@@ -204,8 +204,10 @@ async function boot() {
   function ui() {
     get("settings").setAttribute("aria-label", t("settings"));
     get("help").setAttribute("aria-label", t("help"));
+    const [version, suffix] = __VERSION__.split("+");
+    const display = version + (suffix ? `<span class="build-suffix">+${suffix}</span>` : "");
     main.querySelector("footer")!.innerHTML =
-      `<span>${t("version")} ${__VERSION__}</span> <b>·</b> <span>${t("commit")} ${link("/commit/" + __SHA__, __SHA__.slice(0, 12))}</span> <b>·</b> ${link("", t("repository"))}`;
+      `<span>${t("version")} ${display}</span> <b>·</b> <span>${t("commit")} ${link("/commit/" + __SHA__, __SHA__.slice(0, 12))}</span> <b>·</b> ${link("", t("repository"))}`;
     if (storageWarning) get("storage").textContent = t("storage");
   }
   function draw() {

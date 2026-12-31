@@ -47,7 +47,7 @@ body {
     max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
   --safe: calc(env(safe-area-inset-top) + env(safe-area-inset-bottom));
   --space: clamp(12px, 2.1dvh, 23px);
-  --width: min(528px, calc(100vw - 32px), calc(66dvh - var(--safe) - 112px));
+  --width: min(528px, calc(100vw - 32px), calc(67dvh - var(--safe) - 122px));
 }
 button,
 select,
@@ -378,6 +378,7 @@ h1 b {
 .cell.muted {
   filter: saturate(0.6) brightness(0.93);
 }
+.cell.pending,
 .cell.pressed {
   box-shadow: inset 0 0 0 3px #71432377;
 }
@@ -909,6 +910,17 @@ dialog > button.primary {
   animation: none !important;
   transition: none !important;
 }
+@container (max-width: 435px) {
+  footer {
+    font-size: 10px;
+    gap: 0 3px;
+  }
+}
+@container (max-width: 380px) {
+  footer .build-suffix {
+    display: none;
+  }
+}
 @media (max-width: 890px) {
   .decor {
     opacity: 0.62;
@@ -969,7 +981,7 @@ dialog > button.primary {
 }
 @media (max-height: 760px) {
   body {
-    --width: min(calc(100vw - 28px), calc(77dvh - var(--safe) - 147px));
+    --width: min(calc(100vw - 28px), calc(77dvh - var(--safe) - 168px));
     --space: 13px;
   }
   header {
@@ -1053,6 +1065,9 @@ dialog > button.primary {
   }
 }
 @media (orientation: landscape) and (max-height: 680px) {
+  footer .build-suffix {
+    display: none;
+  }
   body {
     --width: min(calc(100dvh - var(--safe) - 82px), 46vw);
     --space: 13px;
