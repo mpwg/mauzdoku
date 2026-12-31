@@ -43,6 +43,7 @@ const link = (path: string, text: string) => {
 };
 function setPreferences() {
   document.documentElement.lang = preferences.language;
+  get("shelf-label").textContent = t("allGames");
   document.body.classList.toggle("reduce", preferences.motion);
   document.body.classList.toggle("patterns", preferences.patterns);
 }
@@ -154,7 +155,7 @@ async function boot() {
   let rendered = 0;
   let timer: number | undefined;
   main.insertAdjacentHTML("beforebegin", backdrop());
-  main.innerHTML = `
+  get("loading").outerHTML = `
   <header><button class="round" id="settings">${icon.settings}</button>${logo()}<button class="round" id="help">${icon.help}</button></header>
   <section id="game">
    <div id="hud">
@@ -163,9 +164,7 @@ async function boot() {
    <div id="board" role="group"></div>
   </section>
   <aside id="tip" aria-live="polite"></aside>
-  <nav id="controls"></nav>
-  <footer></footer>
-  <div id="storage" role="alert"></div>`;
+  <nav id="controls"></nav>`;
   const board = get("board");
   const input = attachInput(
     board,
@@ -213,7 +212,8 @@ async function boot() {
     const [version, suffix] = __VERSION__.split("+");
     const display = version + (suffix ? `<span class="build-suffix">+${suffix}</span>` : "");
     main.querySelector("footer")!.innerHTML =
-      `<span>${t("version")} ${display}</span> <b>·</b> <span>${t("commit")} ${link("/commit/" + __SHA__, __SHA__.slice(0, 12))}</span> <b>·</b> ${link("", t("repository"))}`;
+      `<span>${t("version")} ${display}</span><span>${t("commit")} ${link("/commit/" + __SHA__, __SHA__.slice(0, 12))}</span> <b>·</b> ${link("", t("repository"))}
+       <div id="storage" role="alert"></div>`;
     if (storageWarning) get("storage").textContent = t("storage");
   }
   function draw() {
