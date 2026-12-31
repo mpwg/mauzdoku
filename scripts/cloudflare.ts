@@ -3,8 +3,8 @@
 import { createHash } from "node:crypto";
 import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { deploy, type RequestFn } from "./cloudflare-deploy";
 
-type RequestFn = (url: string, options: RequestInit) => Promise<Response>;
 const publicUrl = "https://games.gehri.xyz/mauzdoku/";
 
 async function download(path: string, request: RequestFn) {
@@ -13,7 +13,7 @@ async function download(path: string, request: RequestFn) {
     redirect: "error",
     signal: AbortSignal.timeout(20000),
   });
-  if (response.status !== 200) throw new Error(path + ": HTTP " + response.status);
+  if (response.status !== 200) throw new Error(`${path}: HTTP ${response.status}`);
   return response;
 }
 
@@ -42,7 +42,7 @@ function assets(worker: string) {
 
 function checked(path: string, bytes: Buffer, digest: string) {
   if (createHash("sha256").update(bytes).digest("hex") !== digest) {
-    throw new Error(path + ": release checksum mismatch");
+    throw new Error(`${path}: release checksum mismatch`);
   }
   return bytes;
 }
@@ -57,44 +57,76 @@ async function release(dist: string) {
 }
 
 async function verify(files: Map<string, Buffer>, request: RequestFn) {
-  files.set("", files.get("index.html")!);
+  const index = files.get("index.html");
+  if (!index) throw new Error("Missing index.html");
+  files.set("", index);
   await Promise.all(
     [...files].map(async ([path, local]) => {
       const response = await download(path, request);
       const cache = response.headers.get("cache-control")?.toLowerCase().split(/,\s*/) ?? [];
       const expected = path.includes("/") ? ["immutable", "max-age=31536000"] : ["no-cache"];
       if (![...expected, "no-transform"].every((directive) => cache.includes(directive))) {
-        throw new Error((path || "/mauzdoku/") + ": Cache-Control " + cache);
+        throw new Error(`${path || "/mauzdoku/"}: Cache-Control ${cache}`);
       }
       const mime = response.headers.get("content-type")?.split(";")[0];
       if (
         (path.endsWith(".wasm") && mime !== "application/wasm") ||
         (path.endsWith(".webmanifest") && mime !== "application/manifest+json")
       ) {
-        throw new Error(path + ": Content-Type " + mime);
+        throw new Error(`${path}: Content-Type ${mime}`);
       }
       if (!local.equals(Buffer.from(await response.arrayBuffer()))) {
-        throw new Error((path || "/mauzdoku/") + ": release bytes differ");
+        throw new Error(`${path || "/mauzdoku/"}: release bytes differ`);
       }
     }),
   );
-  console.log(publicUrl + " verified " + files.size + " URLs");
+  return `${publicUrl} verified ${files.size} URLs`;
+}
+
+// Keep the predecessor's manifest outside the upload directory. Only its
+// versioned paths and files declared by the new build are public.
+export async function readPackage(root: string) {
+  const output = join(root, "target/cloudflare");
+  const app = join(output, "mauzdoku");
+  const previous = await readFile(join(root, "target/mauzdoku-previous-sw.js"), "utf8");
+  const current = await release(app);
+  const headers = await readFile(join(output, "_headers"), "utf8");
+  if (
+    !current.get("sw.js")?.equals(await readFile(join(root, "dist/mauzdoku/sw.js"))) ||
+    headers !== (await readFile(join(root, "cloudflare/_headers"), "utf8"))
+  ) {
+    throw new Error("Service worker or headers changed since packaging");
+  }
+  const files = new Map<string, Buffer>();
+  for (const [path, digest] of assets(previous)) {
+    if (path.includes("/")) {
+      files.set(`/mauzdoku/${path}`, checked(path, await readFile(join(app, path)), digest));
+    }
+  }
+  for (const [path, bytes] of current) files.set(`/mauzdoku/${path}`, bytes);
+  return { files, headers };
 }
 
 export async function cloudflare(
   args: string[],
   root: string,
-  _env: Record<string, string | undefined>,
+  env: Record<string, string | undefined>,
   request: RequestFn,
 ) {
   const output = join(root, "target/cloudflare");
   const app = join(output, "mauzdoku");
   const dist = join(root, "dist/mauzdoku");
-  if (args.length !== 1 || !["--retain-live-assets", "--verify"].includes(args[0]))
+  if (args.length !== 1 || !["--retain-live-assets", "--verify", "--deploy"].includes(args[0]))
     throw new Error("Unsupported command");
-  const files = await release(dist);
-  if (args[0] === "--verify") return verify(files, request);
+  if (args[0] === "--verify") return verify(await release(dist), request);
+  if (args[0] === "--deploy") {
+    const { files, headers } = await readPackage(root);
+    return deploy(files, headers, env, request);
+  }
+  const previous = join(root, "target/mauzdoku-previous-sw.js");
+  await rm(previous, { force: true });
   await rm(output, { recursive: true, force: true });
+  const files = await release(dist);
   const worker = await (await download("sw.js", request)).text();
   await Promise.all(
     assets(worker).map(async ([path, digest]) => {
@@ -108,6 +140,8 @@ export async function cloudflare(
     await Bun.write(join(app, path), bytes);
   }
   await Bun.write(join(output, "_headers"), Bun.file(join(root, "cloudflare/_headers")));
+  await Bun.write(previous, worker);
+  return `Packaged ${files.size} MauzDoku assets`;
 }
 
-if (import.meta.main) await cloudflare(process.argv.slice(2), ".", process.env, fetch);
+if (import.meta.main) console.log(await cloudflare(process.argv.slice(2), ".", process.env, fetch));
