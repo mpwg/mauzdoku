@@ -153,8 +153,8 @@ pub(super) fn pick(size: usize, seed: u32, recent: &[String]) -> Puzzle {
     let rank = |code: &str| {
         recent
             .iter()
-            .position(|old| old == code)
-            .map_or(0, |i| recent.len() - i)
+            .rposition(|old| old == code)
+            .map_or(0, |i| i + 1)
     };
     let offset = seed as usize % bank.len();
     let mut best = bank[offset];

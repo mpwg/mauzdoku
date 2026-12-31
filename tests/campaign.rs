@@ -275,3 +275,19 @@ fn assistance_mistakes_and_long_active_times_slow_progress_without_changing_star
     assert_eq!(retry["attempt"], 2);
     assert!(retry["nextSize"].as_u64().unwrap() < size);
 }
+
+#[test]
+fn an_exhausted_offline_reserve_rotates_instead_of_repeating_the_last_level() {
+    let mut state = start();
+    for _ in 0..2 {
+        let mut layouts = std::collections::BTreeSet::new();
+        for _ in 0..12 {
+            state = next(solve(show(state)));
+            assert_eq!(state["puzzle"]["size"], 4);
+            assert!(
+                layouts.insert(state["puzzle"]["regions"].to_string()),
+                "repeated before exhausting supply"
+            );
+        }
+    }
+}
