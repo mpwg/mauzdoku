@@ -84,3 +84,112 @@ fn loss_starts_only_one_fresh_attempt_on_the_same_puzzle() {
     assert_eq!(restart["attempt"], 3);
     assert_eq!(restart["classic"], false);
 }
+
+fn show(state: Value) -> Value {
+    call(json!({"action":"hint", "state":state}))
+}
+
+fn apply(state: Value) -> Value {
+    call(json!({"action":"apply","hint":state["hint"],"state":state}))
+}
+
+#[test]
+fn hints_charge_on_display_only_and_never_automatically_change_the_board() {
+    let offered = show(start());
+    assert_eq!(
+        offered["hint"],
+        json!({"kind":"region","index":1,"related":[1]})
+    );
+    assert_eq!(offered["hints"], 1);
+    assert_eq!(offered["cells"], start()["cells"]);
+    let dismissed = call(json!({"action":"dismiss", "state":offered}));
+    assert!(dismissed["hint"].is_null());
+    assert_eq!(dismissed["hints"], 1);
+    assert_eq!(dismissed["cells"], start()["cells"]);
+    let mut again = apply(show(dismissed));
+    assert_eq!(again["hints"], 2);
+    assert_eq!(again["cells"][1], 2);
+    for cell in [8, 7, 14] {
+        again = place(again, cell);
+    }
+    assert_eq!(again["stars"], 2);
+}
+
+#[test]
+fn a_wrong_cross_is_corrected_before_explaining_the_next_move() {
+    let state = mark(place(place(start(), 8), 0), &[7, 9], true);
+    let offered = show(state);
+    assert_eq!(offered["hint"]["kind"], "correct");
+    assert_eq!(offered["hint"]["index"], 7);
+    let mut again = apply(offered);
+    assert_eq!(again["cells"][7], 0);
+    assert_eq!(again["cells"][9], 1);
+    for _ in 0..3 {
+        again = apply(show(again));
+    }
+    assert_eq!(again["won"], true);
+    assert_eq!(again["stars"], 1);
+}
+
+#[test]
+fn stale_suggestions_do_not_overwrite_new_moves_or_a_new_hint() {
+    let state = show(start());
+    let first = state["hint"].clone();
+    assert!(first.is_object());
+    let changed = place(state, 1);
+    assert!(changed["hint"].is_null());
+    let next = show(changed);
+    assert_eq!(
+        call(json!({"action":"apply","hint":first,"state":next})),
+        next
+    );
+}
+
+#[test]
+fn restore_checks_the_board_and_the_attempt_instead_of_trusting_saved_json() {
+    let state = show(place(mark(start(), &[0, 2], true), 14));
+    assert!(state.is_object());
+    assert_eq!(call(json!({"action":"restore","state":state})), state);
+    for (field, invalid) in [
+        ("/puzzle/size", json!(0)),
+        ("/puzzle/regions/6", json!(4)),
+        ("/puzzle/solution/2", json!(0)),
+        ("/puzzle/solution/0", json!(99)),
+        ("/cells/5", json!(2)),
+        ("/cells/8", json!(3)),
+        ("/hearts", json!(0)),
+        ("/won", json!(true)),
+        ("/hint/index", json!(8)),
+    ] {
+        let mut corrupt = state.clone();
+        *corrupt.pointer_mut(field).unwrap() = invalid;
+        assert!(
+            call(json!({"action":"restore","state":corrupt})).is_null(),
+            "{field}"
+        );
+    }
+}
+
+#[test]
+fn a_region_confined_to_one_row_rules_out_another_region_in_that_row() {
+    let mut state = start();
+    state["puzzle"]["regions"] = json!([0, 0, 1, 1, 2, 2, 1, 1, 2, 3, 3, 3, 3, 3, 3, 3]);
+    let offer = show(state);
+    assert_eq!(
+        offer["hint"],
+        json!({"kind":"locked","index":2,"related":[0,1]})
+    );
+    let after = apply(offer);
+    assert_eq!(after["cells"][2], 1);
+    assert_eq!(after["cells"][3], 0);
+    assert_eq!(after["errors"], 0);
+}
+
+#[test]
+fn reject_ambiguous_and_disconnected_saved_boards() {
+    let mut state = start();
+    state["puzzle"]["regions"] = json!([0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]);
+    assert!(call(json!({"action":"restore","state":state})).is_null());
+    state["puzzle"]["regions"] = json!([2, 0, 1, 1, 2, 2, 1, 1, 2, 3, 3, 1, 2, 3, 3, 2]);
+    assert!(call(json!({"action":"restore","state":state})).is_null());
+}

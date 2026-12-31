@@ -2,29 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
-struct Puzzle {
-    size: usize,
-    regions: Vec<usize>,
-    solution: Vec<usize>,
-}
-
-impl Puzzle {
-    fn first() -> Self {
-        Self {
-            size: 4,
-            regions: vec![2, 0, 1, 1, 2, 2, 1, 1, 2, 3, 3, 1, 2, 3, 3, 3],
-            solution: vec![1, 7, 8, 14],
-        }
-    }
-}
-
-#[derive(Deserialize, Serialize)]
-struct Hint {
-    kind: String,
-    index: usize,
-    related: Vec<usize>,
-}
+mod puzzle;
+use puzzle::{Hint, MAX, MIN, Puzzle, Rule};
 
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -101,6 +80,32 @@ impl State {
         }
     }
 
+    fn valid(&self) -> bool {
+        self.puzzle.shape_ok()
+            && self.cells.len() == self.puzzle.regions.len()
+            && self.level > 0
+            && self.attempt > 0
+            && (1..=3).contains(&self.hearts)
+            && (MIN..=MAX).contains(&self.next_size)
+            && self.cells.iter().enumerate().all(|(i, &cell)| match cell {
+                EMPTY | CROSS => true,
+                CAT => self.puzzle.solution.contains(&i),
+                MISTAKE => !self.puzzle.solution.contains(&i),
+                _ => false,
+            })
+            && self.errors as usize == self.cells.iter().filter(|&&c| c == MISTAKE).count()
+            && self.won == self.puzzle.solution.iter().all(|&i| self.cells[i] == CAT)
+            && self.stars
+                == if self.won {
+                    1 + u8::from(self.errors == 0) + u8::from(self.hints == 0)
+                } else {
+                    0
+                }
+            && self.hint.as_ref().is_none_or(|h| {
+                self.hints > 0 && !self.won && self.puzzle.hint(&self.cells).as_ref() == Some(h)
+            })
+    }
+
     fn act(&mut self, action: Action) {
         if self.won {
             return;
@@ -124,7 +129,28 @@ impl State {
                 self.classic = classic;
             }
             Action::Restart => self.restart(),
-            Action::Start => {}
+            Action::Hint => {
+                if self.hint.is_none()
+                    && let Some(h) = self.puzzle.hint(&self.cells)
+                {
+                    self.hints = self.hints.saturating_add(1);
+                    self.hint = Some(h);
+                }
+            }
+            Action::Apply { hint } => {
+                if hint.is_some() && self.hint != hint {
+                    return;
+                }
+                if let Some(hint) = self.hint.take() {
+                    match hint.kind {
+                        Rule::Correct => self.cells[hint.index] = EMPTY,
+                        Rule::Locked => self.cells[hint.index] = CROSS,
+                        _ => self.place(hint.index),
+                    }
+                }
+            }
+            Action::Dismiss => self.hint = None,
+            Action::Start | Action::Restore => {}
         }
     }
 }
@@ -145,6 +171,10 @@ struct Request {
 #[serde(tag = "action", rename_all = "lowercase")]
 enum Action {
     Start,
+    Restore,
+    Hint,
+    Dismiss,
+    Apply { hint: Option<Hint> },
     Place { index: usize },
     Mark { indices: Vec<usize>, marked: bool },
     Mode { classic: bool },
@@ -156,6 +186,9 @@ fn handle(Request { state, action }: Request) -> Option<State> {
         return Some(State::new(Puzzle::first()));
     }
     let mut state = state?;
+    if !state.valid() || (matches!(action, Action::Restore) && !state.puzzle.verified()) {
+        return None;
+    }
     state.act(action);
     Some(state)
 }
