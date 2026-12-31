@@ -49,3 +49,20 @@ test("the entry page resolves every asset within the game and a changed Wasm get
     expect(before.get(`${base}${file}-OFL.txt`)).toEqual(license);
   }
 });
+
+test("resolve GitHub project links from CI and local Git without leaking credentials", async () => {
+  const { repositoryUrl } = await import("./build");
+  expect(repositoryUrl("mpwg/mauzdoku", "git@github.com:someone/fork.git")).toBe(
+    "https://github.com/mpwg/mauzdoku",
+  );
+  for (const origin of [
+    "https://github.com/mpwg/mauzdoku.git",
+    "git@github.com:mpwg/mauzdoku.git",
+    "ssh://git@github.com/mpwg/mauzdoku",
+    "https://user:token@github.com/mpwg/mauzdoku.git",
+  ]) {
+    expect(repositoryUrl(undefined, origin)).toBe("https://github.com/mpwg/mauzdoku");
+  }
+  expect(repositoryUrl(undefined, "")).toBe("");
+  expect(repositoryUrl(undefined, "https://other.invalid/example/project.git")).toBe("");
+});

@@ -8,6 +8,7 @@ import { startOffline } from "./offline";
 import { sound } from "./sound";
 import { openSave, SaveError } from "./storage";
 
+declare const __LOCAL_SOURCE__: boolean;
 declare const __REPO__: string, __SHA__: string, __VERSION__: string;
 const main = document.querySelector("main")!;
 const dialog = document.querySelector("dialog")!;
@@ -34,7 +35,7 @@ try {
 const t = (key: TextKey, values?: Record<string, string | number>) =>
   translate(preferences.language, key, values);
 const link = (path: string, text: string) => {
-  if (__REPO__)
+  if (__REPO__ && (!path || !__LOCAL_SOURCE__))
     return `<a href="${__REPO__}${path}" target="_blank" rel="noopener noreferrer">${text}</a>`;
   if (path.startsWith("/commit/"))
     return `<a href="./commit-${__SHA__}.txt" target="_blank" rel="noopener">${text}</a>`;

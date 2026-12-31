@@ -14,6 +14,15 @@ export function buildVersion(
   return version;
 }
 
+export function repositoryUrl(project?: string, origin = "") {
+  const remote = origin
+    .trim()
+    .replace(/\.git\/?$/, "")
+    .match(/^(?:(?:https|ssh):\/\/(?:[^/]*@)?github\.com\/|git@github\.com:)([^/]+\/[^/]+)\/?$/i);
+  const slug = project || remote?.[1] || "";
+  return /^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(slug) ? `https://github.com/${slug}` : "";
+}
+
 type Asset = Uint8Array | string;
 const license = "SPDX-License-Identifier: AGPL-3.0-or-later";
 
@@ -33,7 +42,13 @@ async function bundle(entry: string, define: Record<string, string>) {
   return result.outputs[0].text();
 }
 
-export async function buildAssets(version: string, sha: string, repo: string, wasm: Uint8Array) {
+export async function buildAssets(
+  version: string,
+  sha: string,
+  repo: string,
+  wasm: Uint8Array,
+  localSource = !repo,
+) {
   const root = new Map<string, Asset>();
   const assets = new Map<string, Asset>();
   for (const name of [
@@ -50,8 +65,8 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
   }
   root.set("./LICENSE", await Bun.file("LICENSE").bytes());
   root.set("./LICENSE.license", await Bun.file("LICENSE.license").bytes());
-  if (!repo) {
-    // A local checkout has no public commit page. Distribute only the tracked
+  if (localSource) {
+    // An unpublished commit has no GitHub page. Distribute only the tracked
     // snapshot at the displayed revision, never the surrounding working tree.
     const source =
       await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration'`.quiet();
@@ -95,6 +110,7 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
     __VERSION__: JSON.stringify(version),
     __SHA__: JSON.stringify(sha),
     __REPO__: JSON.stringify(repo),
+    __LOCAL_SOURCE__: JSON.stringify(localSource),
   };
   root.set("./index.html", template.replaceAll("%BUILD%", id));
   for (const entry of ["main", "generate"]) assets.set(`${entry}.js`, await bundle(entry, define));
@@ -120,12 +136,16 @@ if (import.meta.main) {
     package: { version: string };
   };
   const version = buildVersion(cargo.package.version, head, RELEASE_TAG, SOURCE_REVISION);
-  const repo = GITHUB_REPOSITORY ? `https://github.com/${GITHUB_REPOSITORY}` : "";
+  const origin = await $`git remote get-url origin`.quiet().nothrow();
+  const repo = repositoryUrl(GITHUB_REPOSITORY, origin.text());
+  const published =
+    !!GITHUB_REPOSITORY ||
+    !!(await $`git branch --remotes --contains ${head} --list 'origin/*'`.text()).trim();
   await $`cargo build --release --locked --target wasm32-unknown-unknown`;
   const wasm = await Bun.file(
     `${CARGO_TARGET_DIR || "target"}/wasm32-unknown-unknown/release/mauzdoku.wasm`,
   ).bytes();
-  const files = await buildAssets(version, head, repo, wasm);
+  const files = await buildAssets(version, head, repo, wasm, !repo || !published);
   await rm("dist/mauzdoku", { recursive: true, force: true });
   for (const [path, data] of files) await Bun.write(`dist/mauzdoku/${path}`, data);
   console.log(`Built MauzDoku ${version} in dist/mauzdoku/`);
