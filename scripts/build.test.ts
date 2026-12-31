@@ -1,0 +1,51 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+
+import { expect, test } from "bun:test";
+import { buildAssets, buildVersion } from "./build";
+
+const head = "123456789abc0123456789abcdef0123456789ab";
+
+test("untagged builds show the development version and the short commit", () => {
+  expect(buildVersion("1.2.3", head)).toBe("1.2.3-dev+g123456789abc");
+});
+
+test("only a matching tag and full checkout revision produce a release", () => {
+  expect(buildVersion("1.2.3", head, "v1.2.3", head)).toBe("1.2.3");
+  expect(() => buildVersion("1.2.3", head, "v1.2.4", head)).toThrow("RELEASE_TAG");
+  expect(() => buildVersion("1.2.3", head, "v1.2.3")).toThrow("SOURCE_REVISION");
+  expect(() => buildVersion("1.2.3", head, "v1.2.3", "123456789abc")).toThrow("SOURCE_REVISION");
+  expect(() => buildVersion("1.2.3", head, "v1.2.3", "a".repeat(40))).toThrow("SOURCE_REVISION");
+});
+
+test("the entry page resolves every asset within the game and a changed Wasm gets a new URL", async () => {
+  const wasm = Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0);
+  const updated = Uint8Array.of(...wasm, 0, 2, 1, 65);
+  const before = await buildAssets("1.2.3", head, "https://github.com/example/game", wasm);
+  const after = await buildAssets("1.2.3", head, "https://github.com/example/game", updated);
+  expect(before.get("./index.html")).not.toEqual(after.get("./index.html"));
+  const links: string[] = [];
+  const page = String(before.get("./index.html"));
+  new HTMLRewriter()
+    .on("script,link", {
+      element(el) {
+        links.push(el.getAttribute("src") || el.getAttribute("href") || "");
+      },
+    })
+    .transform(page);
+  expect(links.length).toBeGreaterThan(0);
+  for (const link of links) expect(before.has(link), link).toBe(true);
+  const base = links.find((path) => path.endsWith("/main.js"))?.replace(/main\.js$/, "");
+  expect(before.get(`${base}game.wasm`)).toEqual(wasm);
+  expect(before.has(`${base}generate.js`)).toBe(true);
+  expect(before.has("./sw.js")).toBe(true);
+  for (const [file, family] of [
+    ["nunito", "nunito"],
+    ["baloo", "baloo-2"],
+  ]) {
+    const font = `${base}${file}.woff2`;
+    expect(before.has(font)).toBe(true);
+    expect(before.get(`${font}.license`)).toContain("SPDX-License-Identifier: OFL-1.1");
+    const license = await Bun.file(`node_modules/@fontsource-variable/${family}/LICENSE`).bytes();
+    expect(before.get(`${base}${file}-OFL.txt`)).toEqual(license);
+  }
+});
