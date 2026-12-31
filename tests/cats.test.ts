@@ -1,8 +1,30 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { expect, test } from "bun:test";
+import { mkdtemp, readdir, rm, symlink } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { Resvg } from "@resvg/resvg-js";
 import { cat } from "../web/cats";
+
+test("the launcher generator writes only the four icons", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "mauzdoku-icons-"));
+  try {
+    await symlink(join(import.meta.dir, "../node_modules"), join(dir, "node_modules"), "dir");
+    await symlink(join(import.meta.dir, "../web"), join(dir, "web"), "dir");
+    const script = join(dir, "scripts/icons.ts");
+    await Bun.write(script, Bun.file(join(import.meta.dir, "../scripts/icons.ts")));
+    await Bun.$`bun ${script}`;
+    expect((await readdir(join(dir, "public"))).sort()).toEqual([
+      "apple-touch-icon.png",
+      "icon-192.png",
+      "icon-512.png",
+      "icon.svg",
+    ]);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
 
 test("the largest puzzle has twelve distinct portraits even at 24 pixels", () => {
   const portraits = new Set<string>();

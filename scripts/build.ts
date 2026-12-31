@@ -92,24 +92,18 @@ export async function buildAssets(
     "icon.svg",
   ]) {
     root.set(`./${name}`, await Bun.file(`public/${name}`).bytes());
-    if (!name.endsWith(".svg")) {
-      root.set(`./${name}.license`, await Bun.file(`public/${name}.license`).bytes());
-    }
   }
   root.set("./LICENSE", await Bun.file("LICENSE").bytes());
-  root.set("./LICENSE.license", await Bun.file("LICENSE.license").bytes());
   if (localSource) {
     // An unpublished commit has no GitHub page. Distribute only the tracked
     // snapshot at the displayed revision, never the surrounding working tree.
     const source =
-      await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration'`.quiet();
+      await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration' ':(exclude)*.license'`.quiet();
     root.set(`./mauzdoku-${sha}.zip`, source.stdout);
-    root.set(`./mauzdoku-${sha}.zip.license`, `${license}\n`);
     root.set(`./commit-${sha}.txt`, `${license}\nMauzDoku ${version}\nGit ${sha}\n`);
   }
   assets.set("game.wasm", wasm);
   assets.set("rust-notices.txt", await rustNotices());
-  assets.set("game.wasm.license", `${license}\n`);
   assets.set("style.css", await Bun.file("public/style.css").bytes());
   for (const [family, name] of [
     ["nunito", "nunito"],
@@ -120,7 +114,6 @@ export async function buildAssets(
       `${name}.woff2`,
       await Bun.file(`${dir}/files/${family}-latin-wght-normal.woff2`).bytes(),
     );
-    assets.set(`${name}.woff2.license`, "SPDX-License-Identifier: OFL-1.1\n");
     assets.set(`${name}-OFL.txt`, await Bun.file(`${dir}/LICENSE`).bytes());
   }
 

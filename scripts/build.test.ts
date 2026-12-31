@@ -38,6 +38,8 @@ test("the entry page resolves every asset within the game and a changed Wasm get
   expect(before.get(`${base}game.wasm`)).toEqual(wasm);
   expect(before.has(`${base}generate.js`)).toBe(true);
   expect(before.has("./sw.js")).toBe(true);
+  expect(before.get("./LICENSE")).toEqual(await Bun.file("LICENSE").bytes());
+  expect([...before.keys()].filter((name) => name.endsWith(".license"))).toEqual([]);
   const notices = before.get(`${base}rust-notices.txt`);
   for (const name of [
     "serde_json",
@@ -54,10 +56,20 @@ test("the entry page resolves every asset within the game and a changed Wasm get
   ]) {
     const font = `${base}${file}.woff2`;
     expect(before.has(font)).toBe(true);
-    expect(before.get(`${font}.license`)).toContain("SPDX-License-Identifier: OFL-1.1");
     const license = await Bun.file(`node_modules/@fontsource-variable/${family}/LICENSE`).bytes();
     expect(before.get(`${base}${file}-OFL.txt`)).toEqual(license);
   }
+});
+
+test("local source archives omit sidecars even when the checkout still tracks them", async () => {
+  const sha = (await Bun.$`git rev-parse HEAD`.text()).trim();
+  const files = await buildAssets("1.2.3", sha, "", Uint8Array.of(0, 97, 115, 109, 1, 0, 0, 0));
+  const archive = files.get(`./mauzdoku-${sha}.zip`);
+  if (!(archive instanceof Uint8Array)) throw new Error("Missing source archive");
+  const source = await new Bun.Archive(archive).files();
+  expect(source.has("mauzdoku/LICENSE")).toBe(true);
+  expect([...source.keys()].filter((name) => name.endsWith(".license"))).toEqual([]);
+  expect([...files.keys()].filter((name) => name.endsWith(".license"))).toEqual([]);
 });
 
 test("resolve GitHub project links from CI and local Git without leaking credentials", async () => {

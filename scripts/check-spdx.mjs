@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
-// Run with Bun in the game's Git root. Success prints the number of covered files.
+// Run with Bun in the game's Git root. Success prints the number of checked headers.
 import { lstatSync, readFileSync } from "node:fs";
 import { basename, extname } from "node:path";
 import { execFileSync } from "node:child_process";
@@ -26,7 +26,7 @@ while (args.length) {
     split <= 0 ||
     !files.has(file) ||
     !value.trim() ||
-    file.endsWith(".license") ||
+    !syntax(file) ||
     licenses.has(file)
   ) {
     throw Error(
@@ -37,6 +37,7 @@ while (args.length) {
 }
 
 function syntax(path) {
+  if (path.startsWith("LICENSES/") || /^(LICENSE|LICENCE|COPYING|NOTICE)([-.][^.]+)?\.md$/i.test(basename(path))) return null;
   const ext = extname(path).toLowerCase().slice(1);
   if (/^(rs|[cm]?[jt]sx?|wgsl|glsl|vert|frag|c|h|cpp|hpp|jsonc)$/.test(ext))
     return "slash";
@@ -50,8 +51,7 @@ function syntax(path) {
   )
     return "hash";
   if (ext === "sql") return "sql";
-  if (ext === "txt" && !path.startsWith("LICENSES/")) return "plain";
-  return "sidecar";
+  return null;
 }
 
 function header(text, style) {
@@ -61,7 +61,6 @@ function header(text, style) {
     .replace(/^(?:<!doctype html>|<\?xml[^>]+>)[ \t]*\r?\n/i, "")
     .trimStart();
   const comments = [];
-  if (style === "plain") return rest;
   const pattern = {
     html: /^<!--([\s\S]*?)-->/,
     slash: /^(?:\/\/([^\n]*)|\/\*([\s\S]*?)\*\/)/,
@@ -79,36 +78,28 @@ function header(text, style) {
 function check(path) {
   if (!lstatSync(path).isFile())
     throw Error("Review symlink or submodule separately");
-  if (path.endsWith(".license")) {
-    const source = path.slice(0, -8);
-    if (!files.has(source) || syntax(source) !== "sidecar")
-      throw Error("Orphan or unexpected sidecar");
-    return;
-  }
   const style = syntax(path);
-  const target = style === "sidecar" ? path + ".license" : path;
-  if (!files.has(target) || !lstatSync(target).isFile())
-    throw Error("Missing regular file " + target);
-  const content = readFileSync(target, "utf8");
+  if (!style) return false;
+  const content = readFileSync(path, "utf8");
   const body = /\.mdx?$/i.test(path)
     ? content.replace(/^---\r?\n[\s\S]*?^---[ \t]*\r?$/m, (block, offset) =>
         offset === 0 ? "" : block,
       )
     : content;
-  const prefix = header(body, style === "sidecar" ? "plain" : style);
+  const prefix = header(body, style);
   const tags = [
     ...prefix.matchAll(/^\s*\*?\s*SPDX-License-Identifier:[ \t]*(.*)$/gm),
   ].map((m) => m[1].trim());
   const expected = licenses.get(path) ?? "AGPL-3.0-or-later";
   if (tags.length !== 1 || tags[0] !== expected)
     throw Error("Expected SPDX-License-Identifier: " + expected);
+  return true;
 }
 
 let count = 0;
 for (const path of files) {
   try {
-    check(path);
-    if (!path.endsWith(".license")) count++;
+    if (check(path)) count++;
   } catch (error) {
     console.error(path + ": " + error.message);
     process.exitCode = 1;
