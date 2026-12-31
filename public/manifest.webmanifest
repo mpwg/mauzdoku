@@ -2,11 +2,16 @@
   "name": "MauzDoku",
   "short_name": "MauzDoku",
   "start_url": "./",
-  "id": "./",
+  "id": "/mauzdoku/",
   "scope": "./",
   "display": "standalone",
   "theme_color": "#fff5e3",
   "background_color": "#fff5e3",
+  "games": {
+    "de": "Finde die versteckten Katzen im bunten Raster.",
+    "en": "Find the hidden cats in the colorful grid.",
+    "theme": "cat"
+  },
   "icons": [
     {"src":"./icon-192.png","sizes":"192x192","type":"image/png"},
     {"src":"./icon-512.png","sizes":"512x512","type":"image/png"},

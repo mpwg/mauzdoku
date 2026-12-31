@@ -88,3 +88,19 @@ test("resolve GitHub project links from CI and local Git without leaking credent
   expect(repositoryUrl(undefined, "")).toBe("");
   expect(repositoryUrl(undefined, "https://other.invalid/example/project.git")).toBe("");
 });
+
+test("the shared games catalog can read both descriptions and load the game icon", async () => {
+  const manifest = await Bun.file("public/manifest.webmanifest").json();
+  expect(manifest.name).toBe("MauzDoku");
+  expect(manifest.games).toEqual({
+    de: "Finde die versteckten Katzen im bunten Raster.",
+    en: "Find the hidden cats in the colorful grid.",
+    theme: "cat",
+  });
+  expect(manifest.icons).toContainEqual({
+    src: "./icon.svg",
+    type: "image/svg+xml",
+    sizes: "any",
+  });
+  expect(await Bun.file("public/icon.svg").exists()).toBe(true);
+});
