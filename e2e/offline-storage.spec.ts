@@ -168,3 +168,15 @@ test("aborting a transaction leaves the revision available for a retry", async (
   await page.evaluate(() => window.progress.save({ level: 4 }));
   expect(await load(page)).toEqual({ level: 4 });
 });
+
+test("recovery requires consent for the exact unsupported save the user saw", async ({ page }) => {
+  await load(page);
+  await records(page, { schema: 99, revision: 1 });
+  expect(await load(page)).toBe("corrupt");
+  await records(page, { schema: 99, revision: 2 });
+  expect(await page.evaluate(() => window.failure!.recover!().catch((error) => error.code))).toBe(
+    "conflict",
+  );
+  expect(await load(page)).toBe("corrupt");
+  expect(await records(page)).toEqual([{ schema: 99, revision: 2 }]);
+});

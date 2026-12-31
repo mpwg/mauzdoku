@@ -87,19 +87,27 @@ export async function openSave<T>(validate: (raw: unknown) => T | null) {
     return value == null ? null : { ...data, value };
   }
 
-  // This is invoked only after explicit user consent. Copy and clear atomically.
-  function recover() {
-    return transact(db, "readwrite", (rows, store) => {
-      if (!rows.length || decode(rows[0])) throw new SaveError("conflict");
-      store.add(rows[0], "backup/" + crypto.randomUUID());
-      store.delete("active");
-    });
+  // The recovery callback may archive only the JSON snapshot the user approved.
+  function damaged(original: unknown) {
+    return new SaveError("corrupt", () =>
+      transact(db, "readwrite", (rows, store) => {
+        if (
+          !rows.length ||
+          decode(rows[0]) ||
+          JSON.stringify(original) !== JSON.stringify(rows[0])
+        ) {
+          throw new SaveError("conflict");
+        }
+        store.add(rows[0], "backup/" + crypto.randomUUID());
+        store.delete("active");
+      }),
+    );
   }
 
   const initial = await transact(db, "readonly", (rows) => {
     if (!rows.length) return null;
     const snapshot = decode(rows[0]);
-    if (!snapshot) throw new SaveError("corrupt", recover);
+    if (!snapshot) throw damaged(rows[0]);
     return snapshot;
   });
   const gameId = initial?.gameId ?? crypto.randomUUID();
@@ -112,7 +120,7 @@ export async function openSave<T>(validate: (raw: unknown) => T | null) {
     const write = queue.then(async () => {
       await transact(db, "readwrite", (rows, store) => {
         const current = rows.length ? decode(rows[0]) : null;
-        if (rows.length && !current) throw new SaveError("corrupt", recover);
+        if (rows.length && !current) throw damaged(rows[0]);
         if ((current?.revision ?? 0) !== revision || (current && current.gameId !== gameId)) {
           throw new SaveError("conflict");
         }
