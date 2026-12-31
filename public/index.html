@@ -14,7 +14,21 @@
   <script defer src="./%BUILD%/main.js"></script>
 </head>
 <body>
-  <main><h1>MauzDoku</h1></main>
+  <main>
+    <h1 id="loading">MauzDoku</h1>
+    <div id="game-links">
+      <a id="all-games" href="https://games.gehri.xyz/">
+        <svg viewBox="0 0 24 24" stroke="currentColor" stroke-width="2" aria-hidden="true">
+          <rect x="1" y="2" width="9" height="9" rx="3" fill="#ffdb86"/>
+          <rect x="13" y="1" width="9" height="9" rx="3" fill="#ffafaa" transform="rotate(13 17.5 5.5)"/>
+          <rect x="1" y="14" width="9" height="9" rx="3" fill="#cfc3f8"/>
+          <rect x="13" y="14" width="9" height="9" rx="3" fill="#b0dfcf"/>
+        </svg>
+        <span id="shelf-label">All games</span>
+      </a>
+      <footer></footer>
+    </div>
+  </main>
   <dialog aria-labelledby="dialog-title"></dialog>
   <div id="toast" role="status"></div>
   <div id="preview" aria-hidden="true" hidden></div>

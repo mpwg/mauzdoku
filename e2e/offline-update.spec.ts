@@ -9,9 +9,13 @@ function bundle(file: string, definitions: Record<string, unknown>) {
   const values = Object.entries(definitions).map(
     ([name, value]) => "--define=" + name + ":" + JSON.stringify(value),
   );
-  return execFileSync("bun", ["build", "web/" + file + ".ts", "--target=browser", ...values], {
-    encoding: "utf8",
-  });
+  return execFileSync(
+    "bun",
+    ["build", "web/" + file + ".ts", "--target=browser", "--minify", ...values],
+    {
+      encoding: "utf8",
+    },
+  );
 }
 
 // Release fixtures use the real offline modules. Change the served bytes without
@@ -214,6 +218,14 @@ test("the previous assets stay available until the final window can reload", asy
   await ready(page, "B");
   await ready(old, "A");
   expect(await board(old)).toBe("board A");
+  await damage(old, "A");
+  expect(
+    await old.evaluate(async () =>
+      fetch("./A/board.txt")
+        .then((r) => (r.ok ? r.text() : null))
+        .catch(() => null),
+    ),
+  ).toBeNull();
   await old.evaluate(() => delete sessionStorage.blockReload);
   await ready(old, "B");
   await expect
@@ -228,6 +240,11 @@ test("an update never touches a second installed game under a similar path", asy
 }) => {
   await start(page, site);
   const other = await context.newPage();
+  const notes = "mauzdoku:" + site.url + "#notes";
+  await page.evaluate(
+    async (key) => (await caches.open(key)).put("./note", new Response("keep")),
+    notes,
+  );
   const url = site.url.replace("/mauzdoku/", "/mauzdoku2/");
   await other.goto(url);
   await ready(other, "A");
@@ -242,6 +259,12 @@ test("an update never touches a second installed game under a similar path", asy
     .poll(() => page.evaluate(async () => !!(await caches.match("./A/board.txt"))))
     .toBe(false);
   await context.setOffline(true);
+  expect(
+    await page.evaluate(
+      async (key) => (await caches.match("./note", { cacheName: key }))?.text(),
+      notes,
+    ),
+  ).toBe("keep");
   await other.reload();
   await ready(other, "A");
   expect(await board(other)).toBe("board A");
@@ -266,3 +289,90 @@ test("returning online repairs an evicted resource before announcing offline rea
   await context.setOffline(true);
   expect(await board(page)).toBe("board A");
 });
+
+async function damage(page: Page, version: string, remove = false) {
+  await page.evaluate(
+    async ({ version, remove }) => {
+      const cache = await caches.open(
+        "mauzdoku:" + new URL("./", location.href).href + "#" + version,
+      );
+      const key = "./" + version + "/board.txt";
+      if (!(await cache.match(key))) throw new Error("Missing test fixture " + key);
+      if (remove) await cache.delete(key);
+      else await cache.put(key, new Response("wrong bytes"));
+    },
+    { version, remove },
+  );
+}
+
+function status(page: Page) {
+  return page.evaluate(async () => {
+    const worker = (await navigator.serviceWorker.ready).active!;
+    return new Promise<boolean>((resolve) => {
+      function receive(event: MessageEvent) {
+        if (event.source !== worker || event.data.type !== "mauzdoku:current") return;
+        navigator.serviceWorker.removeEventListener("message", receive);
+        resolve(event.data.complete);
+      }
+      navigator.serviceWorker.addEventListener("message", receive);
+      worker.postMessage("mauzdoku:status");
+    });
+  });
+}
+
+test("a corrupted cache hit is replaced with verified bytes before serving", async ({
+  site,
+  page,
+}) => {
+  await start(page, site);
+  await damage(page, "A");
+  expect(await board(page)).toBe("board A");
+  expect(await page.evaluate(async () => (await caches.match("./A/board.txt"))?.text())).toBe(
+    "board A",
+  );
+});
+
+test("offline readiness requires a successful repair of corrupted content", async ({
+  site,
+  page,
+  context,
+}) => {
+  await start(page, site);
+  await context.setOffline(true);
+  await damage(page, "A");
+  expect(await status(page)).toBe(false);
+  await expect(page.locator("body")).toHaveAttribute("data-ready", "false");
+  await context.setOffline(false);
+  expect(await status(page)).toBe(true);
+  await ready(page, "A");
+  await context.setOffline(true);
+  expect(await board(page)).toBe("board A");
+});
+
+for (const issue of ["damaged", "missing"]) {
+  test(
+    "a waiting build with a " + issue + " file stays inactive until verified",
+    async ({ site, page }) => {
+      await start(page, site);
+      await page.evaluate(() => (sessionStorage.blocked = "save pending"));
+      site.publish();
+      await reconnect(page);
+      await expect
+        .poll(() => page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting))
+        .toBe(true);
+      await damage(page, "B", issue === "missing");
+      site.publish("truncated");
+      await page.evaluate(() => delete sessionStorage.blocked);
+      await expect.poll(() => site.attempts).toBeGreaterThan(1);
+      expect(await page.evaluate(async () => !!(await navigator.serviceWorker.ready).waiting)).toBe(
+        true,
+      );
+      await ready(page, "A");
+      expect(await board(page)).toBe("board A");
+      site.publish();
+      await ready(page, "B");
+      expect(await board(page)).toBe("board B");
+      expect(await page.evaluate(() => sessionStorage.loads)).toBe("2");
+    },
+  );
+}

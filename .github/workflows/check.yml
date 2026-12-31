@@ -5,7 +5,11 @@ on:
   pull_request:
   push:
     branches: ["**"]
-    tags: ["v*"]
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+concurrency:
+  group: ${{ github.ref_type == 'tag' && 'mauzdoku-production' || github.run_id }}
+  queue: max
 
 permissions:
   contents: read
@@ -14,6 +18,9 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    env:
+      RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+      SOURCE_REVISION: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -34,7 +41,37 @@ jobs:
         run: bunx --no-install playwright install --with-deps chromium webkit
 
       - name: Check formatting, Clippy, types, SPDX, tests, build and browser behavior
-        env:
-          RELEASE_TAG: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
-          SOURCE_REVISION: ${{ github.sha }}
         run: bun run check
+
+      - name: Verify and retain the previous release assets
+        if: github.ref_type == 'tag'
+        run: bun scripts/cloudflare.ts --retain-live-assets
+
+      - name: Archive the tested game
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: mauzdoku-${{ github.ref_name }}
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish the game through the Cloudflare API
+        if: github.ref_type == 'tag' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+        env:
+          CLOUDFLARE_ACCOUNT_ID: ${{ vars.CLOUDFLARE_ACCOUNT_ID }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: bun scripts/cloudflare.ts --deploy
+
+      - name: Verify public assets over HTTPS
+        if: github.ref_type == 'tag' && vars.CLOUDFLARE_ACCOUNT_ID != ''
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            if bun scripts/cloudflare.ts --verify; then exit 0; fi
+            if [ "$attempt" -lt 6 ]; then sleep 10; fi
+          done
+          exit 1
+
+      - name: Report pending publication through Cloudflare MCP
+        if: github.ref_type == 'tag' && vars.CLOUDFLARE_ACCOUNT_ID == ''
+        run: echo "Tested archive ready for publication and verification via Cloudflare MCP." >> "$GITHUB_STEP_SUMMARY"

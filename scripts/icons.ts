@@ -4,8 +4,7 @@ import { Resvg } from "@resvg/resvg-js";
 import { cat } from "../web/cats";
 
 // Leave room for circular launcher masks, including around the tips of the ears.
-const license = "SPDX-License-Identifier: AGPL-3.0-or-later";
-const icon = `<!-- ${license} -->
+const icon = `<!-- SPDX-License-Identifier: AGPL-3.0-or-later -->
 <svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 112 112">
   <defs>
     <linearGradient id="peach" x2=".28" y2="1">
@@ -36,5 +35,4 @@ for (const size of [180, 192, 512]) {
     font: { loadSystemFonts: false },
   }).render();
   await Bun.write(new URL(name, assets), image.asPng());
-  await Bun.write(new URL(`${name}.license`, assets), `${license}\n`);
 }

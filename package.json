@@ -12,7 +12,7 @@
     "test": "bun test scripts tests && cargo test --locked",
     "e2e": "playwright test",
     "lint": "biome format . && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings",
-    "spdx": "bun scripts/check-spdx.mjs --license LICENSE=LicenseRef-FSF-Permissive-License-Document",
+    "spdx": "bun scripts/check-spdx.mjs",
     "check": "bun run lint && bun run typecheck && bun run spdx && bun run test && bun run build && bun run e2e"
   },
   "dependencies": {

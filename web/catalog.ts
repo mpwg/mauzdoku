@@ -9,6 +9,7 @@ export function preferred(languages: readonly string[]): Language {
 }
 const en = {
   settings: "Settings",
+  allGames: "All games",
   help: "How to play",
   level: "Level {level}",
   restart: "Restart",
@@ -39,7 +40,7 @@ const en = {
   archive: "Source (ZIP)",
   offline: "Ready to play offline",
   waiting: "Offline play unavailable",
-  storage: "Progress can’t be saved on this device.",
+  storage: "Progress can’t be saved.",
   conflict: "Another tab saved newer progress. Reload to continue.",
   corrupt: "This save could not be read. You can keep a backup and start over.",
   recover: "Back up and start over",
@@ -67,8 +68,7 @@ const en = {
   region: "Only {position} is still available in this region. Put a cat there.",
   row: "This row needs one cat. Only {position} is left.",
   column: "This column needs one cat. Only {position} is left.",
-  locked:
-    "The outlined spots in one color all share a row or column. Cross off {position} outside that color.",
+  locked: "The outlined color needs this row or column. Cross off {position}.",
   lose: "Out of hearts! Same puzzle, fresh start.",
   mistake: "No cat here. One heart lost.",
   freeError: "No cat here. Try another spot.",
@@ -91,6 +91,7 @@ const en = {
 };
 const de: typeof en = {
   settings: "Einstellungen",
+  allGames: "Alle Spiele",
   help: "So geht’s",
   level: "Level {level}",
   restart: "Neustart",
@@ -122,7 +123,7 @@ const de: typeof en = {
   repository: "Repository",
   offline: "Offline spielbar",
   waiting: "Offline noch nicht verfügbar",
-  storage: "Dein Fortschritt kann auf diesem Gerät nicht gespeichert werden.",
+  storage: "Speichern nicht möglich.",
   conflict: "Ein anderer Tab hat einen neueren Spielstand gespeichert. Lade das Spiel neu.",
   corrupt: "Der Spielstand ist nicht lesbar. Du kannst ihn sichern und neu beginnen.",
   recover: "Sichern und neu starten",
@@ -150,8 +151,7 @@ const de: typeof en = {
   region: "In diesem Gebiet ist nur noch {position} frei. Setze dort eine Katze.",
   row: "In dieser Zeile fehlt eine Katze. Nur {position} kommt noch infrage.",
   column: "In dieser Spalte fehlt eine Katze. Nur {position} kommt noch infrage.",
-  locked:
-    "Alle umrandeten Plätze einer Farbe liegen in einer Zeile oder Spalte. Streiche dort {position} in der anderen Farbe.",
+  locked: "Die umrandete Farbe braucht diese Zeile oder Spalte. Streiche {position}.",
   lose: "Keine Herzen mehr! Gleiches Rätsel, neuer Versuch.",
   mistake: "Hier sitzt keine Katze. Ein Herz verloren.",
   freeError: "Hier sitzt keine Katze. Versuch ein anderes Feld.",

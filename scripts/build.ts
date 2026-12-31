@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export function buildVersion(
   version: string,
@@ -14,11 +15,52 @@ export function buildVersion(
   return version;
 }
 
+export function repositoryUrl(project?: string, origin = "") {
+  const remote = origin
+    .trim()
+    .replace(/\.git\/?$/, "")
+    .match(/^(?:(?:https|ssh):\/\/(?:[^/]*@)?github\.com\/|git@github\.com:)([^/]+\/[^/]+)\/?$/i);
+  const slug = project || remote?.[1] || "";
+  return /^[a-z0-9._-]+\/[a-z0-9._-]+$/i.test(slug) ? `https://github.com/${slug}` : "";
+}
+
 type Asset = Uint8Array | string;
 const license = "SPDX-License-Identifier: AGPL-3.0-or-later";
 
 function digest(data: Asset): string {
   return new Bun.CryptoHasher("sha256").update(data).digest("hex");
+}
+
+async function rustNotices() {
+  const { packages } = (await Bun.$`cargo metadata --format-version 1 --locked`.json()) as {
+    packages: {
+      name: string;
+      version: string;
+      manifest_path: string;
+      source: string | null;
+      license: string;
+    }[];
+  };
+  const notices: string[] = [];
+  for (const pkg of packages) {
+    if (!pkg.source) continue;
+    if (
+      ![
+        "MIT",
+        "MIT OR Apache-2.0",
+        "Unlicense OR MIT",
+        "(MIT OR Apache-2.0) AND Unicode-3.0",
+      ].includes(pkg.license)
+    ) {
+      throw new Error("Review new dependency terms for " + pkg.name);
+    }
+    const dir = dirname(pkg.manifest_path);
+    notices.push(pkg.name + " " + pkg.version, await Bun.file(join(dir, "LICENSE-MIT")).text());
+    if (pkg.license.includes("Unicode-3.0")) {
+      notices.push("Unicode-3.0", await Bun.file(join(dir, "LICENSE-UNICODE")).text());
+    }
+  }
+  return notices.join("\n\n");
 }
 
 async function bundle(entry: string, define: Record<string, string>) {
@@ -33,7 +75,13 @@ async function bundle(entry: string, define: Record<string, string>) {
   return result.outputs[0].text();
 }
 
-export async function buildAssets(version: string, sha: string, repo: string, wasm: Uint8Array) {
+export async function buildAssets(
+  version: string,
+  sha: string,
+  repo: string,
+  wasm: Uint8Array,
+  localSource = !repo,
+) {
   const root = new Map<string, Asset>();
   const assets = new Map<string, Asset>();
   for (const name of [
@@ -44,23 +92,18 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
     "icon.svg",
   ]) {
     root.set(`./${name}`, await Bun.file(`public/${name}`).bytes());
-    if (!name.endsWith(".svg")) {
-      root.set(`./${name}.license`, await Bun.file(`public/${name}.license`).bytes());
-    }
   }
   root.set("./LICENSE", await Bun.file("LICENSE").bytes());
-  root.set("./LICENSE.license", await Bun.file("LICENSE.license").bytes());
-  if (!repo) {
-    // A local checkout has no public commit page. Distribute only the tracked
+  if (localSource) {
+    // An unpublished commit has no GitHub page. Distribute only the tracked
     // snapshot at the displayed revision, never the surrounding working tree.
     const source =
-      await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration'`.quiet();
+      await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration' ':(exclude)*.license'`.quiet();
     root.set(`./mauzdoku-${sha}.zip`, source.stdout);
-    root.set(`./mauzdoku-${sha}.zip.license`, `${license}\n`);
     root.set(`./commit-${sha}.txt`, `${license}\nMauzDoku ${version}\nGit ${sha}\n`);
   }
   assets.set("game.wasm", wasm);
-  assets.set("game.wasm.license", `${license}\n`);
+  assets.set("rust-notices.txt", await rustNotices());
   assets.set("style.css", await Bun.file("public/style.css").bytes());
   for (const [family, name] of [
     ["nunito", "nunito"],
@@ -71,7 +114,6 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
       `${name}.woff2`,
       await Bun.file(`${dir}/files/${family}-latin-wght-normal.woff2`).bytes(),
     );
-    assets.set(`${name}.woff2.license`, "SPDX-License-Identifier: OFL-1.1\n");
     assets.set(`${name}-OFL.txt`, await Bun.file(`${dir}/LICENSE`).bytes());
   }
 
@@ -95,6 +137,7 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
     __VERSION__: JSON.stringify(version),
     __SHA__: JSON.stringify(sha),
     __REPO__: JSON.stringify(repo),
+    __LOCAL_SOURCE__: JSON.stringify(localSource),
   };
   root.set("./index.html", template.replaceAll("%BUILD%", id));
   for (const entry of ["main", "generate"]) assets.set(`${entry}.js`, await bundle(entry, define));
@@ -120,12 +163,16 @@ if (import.meta.main) {
     package: { version: string };
   };
   const version = buildVersion(cargo.package.version, head, RELEASE_TAG, SOURCE_REVISION);
-  const repo = GITHUB_REPOSITORY ? `https://github.com/${GITHUB_REPOSITORY}` : "";
+  const origin = await $`git remote get-url origin`.quiet().nothrow();
+  const repo = repositoryUrl(GITHUB_REPOSITORY, origin.text());
+  const published =
+    !!GITHUB_REPOSITORY ||
+    !!(await $`git branch --remotes --contains ${head} --list 'origin/*'`.text()).trim();
   await $`cargo build --release --locked --target wasm32-unknown-unknown`;
   const wasm = await Bun.file(
     `${CARGO_TARGET_DIR || "target"}/wasm32-unknown-unknown/release/mauzdoku.wasm`,
   ).bytes();
-  const files = await buildAssets(version, head, repo, wasm);
+  const files = await buildAssets(version, head, repo, wasm, !repo || !published);
   await rm("dist/mauzdoku", { recursive: true, force: true });
   for (const [path, data] of files) await Bun.write(`dist/mauzdoku/${path}`, data);
   console.log(`Built MauzDoku ${version} in dist/mauzdoku/`);
