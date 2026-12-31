@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 
 import { rm } from "node:fs/promises";
+import { dirname, join } from "node:path";
 
 export function buildVersion(
   version: string,
@@ -28,6 +29,38 @@ const license = "SPDX-License-Identifier: AGPL-3.0-or-later";
 
 function digest(data: Asset): string {
   return new Bun.CryptoHasher("sha256").update(data).digest("hex");
+}
+
+async function rustNotices() {
+  const { packages } = (await Bun.$`cargo metadata --format-version 1 --locked`.json()) as {
+    packages: {
+      name: string;
+      version: string;
+      manifest_path: string;
+      source: string | null;
+      license: string;
+    }[];
+  };
+  const notices: string[] = [];
+  for (const pkg of packages) {
+    if (!pkg.source) continue;
+    if (
+      ![
+        "MIT",
+        "MIT OR Apache-2.0",
+        "Unlicense OR MIT",
+        "(MIT OR Apache-2.0) AND Unicode-3.0",
+      ].includes(pkg.license)
+    ) {
+      throw new Error("Review new dependency terms for " + pkg.name);
+    }
+    const dir = dirname(pkg.manifest_path);
+    notices.push(pkg.name + " " + pkg.version, await Bun.file(join(dir, "LICENSE-MIT")).text());
+    if (pkg.license.includes("Unicode-3.0")) {
+      notices.push("Unicode-3.0", await Bun.file(join(dir, "LICENSE-UNICODE")).text());
+    }
+  }
+  return notices.join("\n\n");
 }
 
 async function bundle(entry: string, define: Record<string, string>) {
@@ -75,6 +108,7 @@ export async function buildAssets(
     root.set(`./commit-${sha}.txt`, `${license}\nMauzDoku ${version}\nGit ${sha}\n`);
   }
   assets.set("game.wasm", wasm);
+  assets.set("rust-notices.txt", await rustNotices());
   assets.set("game.wasm.license", `${license}\n`);
   assets.set("style.css", await Bun.file("public/style.css").bytes());
   for (const [family, name] of [

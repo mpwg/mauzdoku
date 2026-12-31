@@ -38,6 +38,16 @@ test("the entry page resolves every asset within the game and a changed Wasm get
   expect(before.get(`${base}game.wasm`)).toEqual(wasm);
   expect(before.has(`${base}generate.js`)).toBe(true);
   expect(before.has("./sw.js")).toBe(true);
+  const notices = before.get(`${base}rust-notices.txt`);
+  for (const name of [
+    "serde_json",
+    "memchr",
+    "zmij",
+    "Unicode-3.0",
+    "Permission is hereby granted",
+  ]) {
+    expect(notices).toContain(name);
+  }
   for (const [file, family] of [
     ["nunito", "nunito"],
     ["baloo", "baloo-2"],
