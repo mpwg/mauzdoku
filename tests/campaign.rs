@@ -193,3 +193,85 @@ fn reject_ambiguous_and_disconnected_saved_boards() {
     state["puzzle"]["regions"] = json!([2, 0, 1, 1, 2, 2, 1, 1, 2, 3, 3, 1, 2, 3, 3, 2]);
     assert!(call(json!({"action":"restore","state":state})).is_null());
 }
+
+fn next(state: Value) -> Value {
+    call(json!({"action":"next","state":state,"seed":10}))
+}
+
+fn solve(mut state: Value) -> Value {
+    let solution: Vec<usize> = serde_json::from_value(state["puzzle"]["solution"].clone()).unwrap();
+    for index in solution {
+        state = place(state, index);
+    }
+    assert_eq!(state["won"], true);
+    state
+}
+
+#[test]
+fn the_worker_cannot_replace_the_active_level_or_choose_the_difficulty() {
+    let initial = mode(start(), false);
+    assert_eq!(next(initial.clone()), initial);
+    let won = solve(initial);
+    let generated = call(json!({"action":"generate","size":won["nextSize"],"seed":45}));
+    let second = call(json!({"action":"next","state":won,"puzzle":generated}));
+    assert_eq!(second["puzzle"], generated);
+    assert_eq!(second["classic"], false);
+    assert_eq!(second["level"], 2);
+    assert_eq!(second["won"], false);
+    assert_eq!(second["stars"], 0);
+    let stale = call(json!({"action":"generate","size":12,"seed":42}));
+    let replacement = call(json!({"action":"next","state":won,"puzzle":stale}));
+    assert_eq!(replacement["puzzle"]["size"], won["nextSize"]);
+}
+
+#[test]
+fn offline_reserves_cover_all_sizes_without_immediate_repeats() {
+    let mut state = start();
+    let mut sizes = std::collections::BTreeSet::new();
+    for _ in 0..22 {
+        sizes.insert(state["puzzle"]["size"].as_u64().unwrap());
+        let won = solve(state);
+        assert_eq!(call(json!({"action":"restore","state":won})), won);
+        let fresh = next(won.clone());
+        assert_eq!(fresh["puzzle"]["size"], won["nextSize"]);
+        assert_ne!(fresh["puzzle"]["regions"], won["puzzle"]["regions"]);
+        assert_eq!(call(json!({"action":"restore","state":fresh})), fresh);
+        state = fresh;
+    }
+    assert_eq!(sizes, (4..=12).collect());
+}
+
+#[test]
+fn assistance_mistakes_and_long_active_times_slow_progress_without_changing_star_rules() {
+    let mut baseline = start();
+    for _ in 0..4 {
+        baseline = next(solve(baseline));
+    }
+    let size = baseline["puzzle"]["size"].as_u64().unwrap();
+    assert!(size > 4);
+    let mut slow = baseline.clone();
+    slow["elapsedMs"] = json!(2_000_000);
+    let slow = solve(slow);
+    assert_eq!(slow["stars"], 3);
+    assert!(slow["nextSize"].as_u64().unwrap() < size);
+
+    let assisted = solve(apply(show(apply(show(baseline.clone())))));
+    assert!(assisted["nextSize"].as_u64().unwrap() < size);
+
+    let wrong: Vec<_> = (0..size * size)
+        .filter(|i| {
+            !baseline["puzzle"]["solution"]
+                .as_array()
+                .unwrap()
+                .contains(&json!(i))
+        })
+        .take(3)
+        .collect();
+    for idx in wrong {
+        baseline = place(baseline, idx as usize);
+    }
+    let retry = solve(baseline);
+    assert_eq!(retry["stars"], 3);
+    assert_eq!(retry["attempt"], 2);
+    assert!(retry["nextSize"].as_u64().unwrap() < size);
+}

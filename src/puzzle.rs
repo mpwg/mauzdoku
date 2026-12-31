@@ -39,6 +39,28 @@ impl Puzzle {
         }
     }
 
+    // Normalize region labels so recoloring cannot disguise a recent board.
+    pub fn code(&self) -> String {
+        let mut labels = [0; MAX];
+        let mut next = b'a';
+        self.regions
+            .iter()
+            .enumerate()
+            .map(|(i, &r)| {
+                if labels[r] == 0 {
+                    labels[r] = next;
+                    next += 1;
+                }
+                let key = labels[r] as char;
+                if self.solution.contains(&i) {
+                    key.to_ascii_uppercase()
+                } else {
+                    key
+                }
+            })
+            .collect()
+    }
+
     pub fn shape_ok(&self) -> bool {
         let n = self.size;
         (MIN..=MAX).contains(&n)

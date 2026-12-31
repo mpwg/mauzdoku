@@ -2,7 +2,9 @@
 
 use serde::{Deserialize, Serialize};
 
+mod generator;
 mod puzzle;
+mod reserve;
 use puzzle::{Hint, MAX, MIN, Puzzle, Rule};
 
 #[derive(Deserialize, Serialize)]
@@ -21,6 +23,10 @@ struct State {
     stars: u8,
     hint: Option<Hint>,
     next_size: usize,
+    #[serde(default)]
+    recent: Vec<String>,
+    #[serde(default)]
+    fast_win: bool,
 }
 
 impl State {
@@ -38,8 +44,54 @@ impl State {
             stars: 0,
             hint: None,
             next_size: puzzle.size,
+            recent: Vec::new(),
+            fast_win: false,
             puzzle,
         }
+    }
+
+    // A quick pair of clean wins unlocks a bigger board. After a rough
+    // level, step down by one size even if the final attempt was perfect.
+    fn target(&self) -> (usize, bool) {
+        let n = self.puzzle.size;
+        let budget = 2_000 * (n * n) as u64;
+        if self.attempt > 1 || self.errors >= 2 || self.hints >= 2 || self.elapsed_ms > budget * 2 {
+            ((n - 1).max(MIN), false)
+        } else if self.errors == 0 && self.hints == 0 && self.elapsed_ms <= budget {
+            if self.fast_win {
+                ((n + 1).min(MAX), false)
+            } else {
+                (n, true)
+            }
+        } else {
+            (n, false)
+        }
+    }
+
+    fn next(mut self, puzzle: Option<Puzzle>, seed: Option<u32>) -> Self {
+        if !self.won {
+            return self;
+        }
+        self.recent.push(self.puzzle.code());
+        if self.recent.len() > 36 {
+            self.recent.remove(0);
+        }
+        let puzzle = puzzle
+            .filter(|p| {
+                p.size == self.next_size && p.verified() && !self.recent.contains(&p.code())
+            })
+            .unwrap_or_else(|| {
+                reserve::pick(self.next_size, seed.unwrap_or(self.level), &self.recent)
+            });
+        let mut next = Self {
+            level: self.level.saturating_add(1),
+            classic: self.classic,
+            fast_win: self.fast_win,
+            recent: self.recent,
+            ..Self::new(puzzle)
+        };
+        next.next_size = next.target().0;
+        next
     }
 
     fn restart(&mut self) {
@@ -85,6 +137,8 @@ impl State {
             && self.cells.len() == self.puzzle.regions.len()
             && self.level > 0
             && self.attempt > 0
+            && self.recent.len() <= 36
+            && self.recent.iter().all(|s| s.len() <= MAX * MAX)
             && (1..=3).contains(&self.hearts)
             && (MIN..=MAX).contains(&self.next_size)
             && self.cells.iter().enumerate().all(|(i, &cell)| match cell {
@@ -150,7 +204,14 @@ impl State {
                 }
             }
             Action::Dismiss => self.hint = None,
-            Action::Start | Action::Restore => {}
+            Action::Start | Action::Restore | Action::Generate { .. } | Action::Next { .. } => {
+                return;
+            }
+        }
+        let (size, fast_win) = self.target();
+        self.next_size = size;
+        if self.won {
+            self.fast_win = fast_win;
         }
     }
 }
@@ -171,13 +232,30 @@ struct Request {
 #[serde(tag = "action", rename_all = "lowercase")]
 enum Action {
     Start,
+    Generate {
+        size: usize,
+        seed: u32,
+    },
     Restore,
+    Next {
+        puzzle: Option<Puzzle>,
+        seed: Option<u32>,
+    },
     Hint,
     Dismiss,
-    Apply { hint: Option<Hint> },
-    Place { index: usize },
-    Mark { indices: Vec<usize>, marked: bool },
-    Mode { classic: bool },
+    Apply {
+        hint: Option<Hint>,
+    },
+    Place {
+        index: usize,
+    },
+    Mark {
+        indices: Vec<usize>,
+        marked: bool,
+    },
+    Mode {
+        classic: bool,
+    },
     Restart,
 }
 
@@ -189,14 +267,24 @@ fn handle(Request { state, action }: Request) -> Option<State> {
     if !state.valid() || (matches!(action, Action::Restore) && !state.puzzle.verified()) {
         return None;
     }
+    if let Action::Next { puzzle, seed } = action {
+        return Some(state.next(puzzle, seed));
+    }
     state.act(action);
     Some(state)
 }
 
 /// Handles one UTF-8 JSON request from the browser. Invalid requests return JSON null.
 pub fn execute(request: &[u8]) -> Vec<u8> {
-    let output = serde_json::from_slice(request).ok().and_then(handle);
-    serde_json::to_vec(&output).unwrap_or_else(|_| b"null".to_vec())
+    match serde_json::from_slice(request) {
+        Ok(Request {
+            action: Action::Generate { size, seed },
+            ..
+        }) => serde_json::to_vec(&generator::generate(size, seed)),
+        Ok(req) => serde_json::to_vec(&handle(req)),
+        Err(_) => return b"null".to_vec(),
+    }
+    .unwrap_or_else(|_| b"null".to_vec())
 }
 
 #[cfg(target_arch = "wasm32")]
