@@ -1,0 +1,15 @@
+{
+  "files": {
+    "includes": [
+      "web/**/*.ts",
+      "scripts/**/*.ts",
+      "e2e/**/*.ts",
+      "tests/**/*.ts",
+      "playwright.config.ts",
+      "public/**/*.css",
+      "*.json"
+    ]
+  },
+  "formatter": { "indentStyle": "space", "lineWidth": 100 },
+  "css": { "parser": { "cssModules": false } }
+}

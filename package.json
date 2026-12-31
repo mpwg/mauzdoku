@@ -1,0 +1,29 @@
+{
+  "name": "mauzdoku",
+  "private": true,
+  "license": "AGPL-3.0-or-later",
+  "type": "module",
+  "packageManager": "bun@1.5.0",
+  "scripts": {
+    "build": "bun scripts/build.ts",
+    "serve": "bun scripts/serve.ts",
+    "dev": "bun run build && bun run serve",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test scripts tests && cargo test --locked",
+    "e2e": "playwright test",
+    "lint": "biome format . && cargo fmt --check && cargo clippy --locked --all-targets -- -D warnings && cargo clippy --locked --lib --target wasm32-unknown-unknown -- -D warnings",
+    "spdx": "bun scripts/check-spdx.mjs --license LICENSE=LicenseRef-FSF-Permissive-License-Document",
+    "check": "bun run lint && bun run typecheck && bun run spdx && bun run test && bun run build && bun run e2e"
+  },
+  "dependencies": {
+    "@fontsource-variable/baloo-2": "6.0.2",
+    "@fontsource-variable/nunito": "6.0.2"
+  },
+  "devDependencies": {
+    "@biomejs/biome": "2.6.12",
+    "@playwright/test": "1.66.1",
+    "@resvg/resvg-js": "2.6.2",
+    "@types/bun": "1.5.0",
+    "typescript": "7.1.2"
+  }
+}
