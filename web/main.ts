@@ -33,8 +33,13 @@ try {
 }
 const t = (key: TextKey, values?: Record<string, string | number>) =>
   translate(preferences.language, key, values);
-const link = (path: string, text: string) =>
-  `<a href="${__REPO__}${path}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+const link = (path: string, text: string) => {
+  if (__REPO__)
+    return `<a href="${__REPO__}${path}" target="_blank" rel="noopener noreferrer">${text}</a>`;
+  if (path.startsWith("/commit/"))
+    return `<a href="./commit-${__SHA__}.txt" target="_blank" rel="noopener">${text}</a>`;
+  return `<a download href="./mauzdoku-${__SHA__}.zip">${path ? text + " · ZIP" : t("archive")}</a>`;
+};
 function setPreferences() {
   document.documentElement.lang = preferences.language;
   document.body.classList.toggle("reduce", preferences.motion);

@@ -50,6 +50,15 @@ export async function buildAssets(version: string, sha: string, repo: string, wa
   }
   root.set("./LICENSE", await Bun.file("LICENSE").bytes());
   root.set("./LICENSE.license", await Bun.file("LICENSE.license").bytes());
+  if (!repo) {
+    // A local checkout has no public commit page. Distribute only the tracked
+    // snapshot at the displayed revision, never the surrounding working tree.
+    const source =
+      await Bun.$`git archive --format=zip --prefix=mauzdoku/ ${sha} -- . ':(exclude)inspiration'`.quiet();
+    root.set(`./mauzdoku-${sha}.zip`, source.stdout);
+    root.set(`./mauzdoku-${sha}.zip.license`, `${license}\n`);
+    root.set(`./commit-${sha}.txt`, `${license}\nMauzDoku ${version}\nGit ${sha}\n`);
+  }
   assets.set("game.wasm", wasm);
   assets.set("game.wasm.license", `${license}\n`);
   assets.set("style.css", await Bun.file("public/style.css").bytes());
@@ -111,7 +120,7 @@ if (import.meta.main) {
     package: { version: string };
   };
   const version = buildVersion(cargo.package.version, head, RELEASE_TAG, SOURCE_REVISION);
-  const repo = `https://github.com/${GITHUB_REPOSITORY || "mpwg/mauzdoku"}`;
+  const repo = GITHUB_REPOSITORY ? `https://github.com/${GITHUB_REPOSITORY}` : "";
   await $`cargo build --release --locked --target wasm32-unknown-unknown`;
   const wasm = await Bun.file(
     `${CARGO_TARGET_DIR || "target"}/wasm32-unknown-unknown/release/mauzdoku.wasm`,
